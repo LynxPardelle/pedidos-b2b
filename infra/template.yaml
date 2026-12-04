@@ -35,6 +35,16 @@ Resources:
     Properties:
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Tu invitación a SurtiRonda
+          EmailMessage: !Sub
+            - |
+              <p>Tu distribuidora te ha invitado a SurtiRonda para gestionar sus pedidos.</p>
+              <p>Abre <a href="https://${Host}/pedidos">https://${Host}/pedidos</a> y selecciona Iniciar sesión.</p>
+              <p>Usa el correo que recibió esta invitación. La contraseña temporal es <strong>{####}</strong>.
+              Cognito te pedirá crear tu contraseña personal. Referencia de usuario: {username}.</p>
+              <p>Si la contraseña venció o no esperabas este mensaje, contacta a quien te invitó en tu distribuidora.</p>
+            - Host: !FindInMap [ProductDomains, !Ref Stage, Host]
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
       UsernameConfiguration:
@@ -352,6 +362,89 @@ Resources:
             Path: /api/fulfillment/{orderId}
             Method: PATCH
             PayloadFormatVersion: '2.0'
+  BackendErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Fallos de ejecucion de las funciones de SurtiRonda en cinco minutos.
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 3
+      EvaluationPeriods: 1
+      TreatMissingData: notBreaching
+      Metrics:
+        - Id: total
+          Expression: SUM(METRICS())
+          Label: Errores de las funciones
+          ReturnData: true
+        - Id: e0
+          ReturnData: false
+          MetricStat:
+            Stat: Sum
+            Period: 300
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref HealthFunction
+        - Id: e1
+          ReturnData: false
+          MetricStat:
+            Stat: Sum
+            Period: 300
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref SessionFunction
+        - Id: e2
+          ReturnData: false
+          MetricStat:
+            Stat: Sum
+            Period: 300
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref CatalogFunction
+        - Id: e3
+          ReturnData: false
+          MetricStat:
+            Stat: Sum
+            Period: 300
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref OrdersFunction
+        - Id: e4
+          ReturnData: false
+          MetricStat:
+            Stat: Sum
+            Period: 300
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref FulfillmentFunction
+  ApiServerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: La API devuelve tres o mas respuestas 5xx en cinco minutos.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref ProductApi
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
 Outputs:
   ApiDomain:
     Value: !Sub ${ProductApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
