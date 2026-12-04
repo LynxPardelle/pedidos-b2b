@@ -8,6 +8,13 @@ test('only environment branches map to deployment stages',()=>{
  for(const ref of ['feature/example','production','refs/tags/testing',''])assert.throws(()=>stageForBranch(ref));
  assert.equal(validateEnvironments(baseline),baseline);
 });
+test('testing cannot claim the production DNS alias or web stack', () => {
+  for (const field of ['webHost', 'webStack']) {
+    const config = structuredClone(baseline);
+    config.testing[field] = config.production[field];
+    assert.throws(() => validateEnvironments(config), /deployment target/);
+  }
+});
 test('a wrong lane or a shared stack is rejected',()=>{
  const wrong=structuredClone(baseline);wrong.production.branch='development';assert.throws(()=>validateEnvironments(wrong));
  const shared=structuredClone(baseline);shared.testing.stackName=shared.development.stackName;assert.throws(()=>validateEnvironments(shared));

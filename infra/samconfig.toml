@@ -1,7 +1,7 @@
 version = 0.1
 
 [development.global.parameters]
-stack_name = "pedidos-b2b-development"
+stack_name = "surtironda-development"
 template_file = "template.yaml"
 
 [development.build.parameters]
@@ -15,7 +15,7 @@ fail_on_empty_changeset = false
 parameter_overrides = "Stage=development"
 
 [testing.global.parameters]
-stack_name = "pedidos-b2b-testing"
+stack_name = "surtironda-testing"
 template_file = "template.yaml"
 
 [testing.build.parameters]
@@ -29,7 +29,7 @@ fail_on_empty_changeset = false
 parameter_overrides = "Stage=testing"
 
 [production.global.parameters]
-stack_name = "pedidos-b2b-production"
+stack_name = "surtironda-production"
 template_file = "template.yaml"
 
 [production.build.parameters]

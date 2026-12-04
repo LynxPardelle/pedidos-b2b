@@ -1,53 +1,21 @@
-# Arquitectura de Pedidos B2B
+# Arquitectura de SurtiRonda
 
-## Decisión
+El navegador entra por el subdominio del ambiente. CloudFront selecciona dos orígenes. La Lambda web renderiza Angular y sirve sus archivos compilados. API Gateway enruta las consultas y comandos de negocio a Lambdas de dominio con JWT de Cognito. La portada y la pantalla de acceso se renderizan como visitante. La hidratación recupera el estado privado desde el navegador una vez autenticado.
 
-Usar Angular standalone para la aplicación, NgRx SignalStore por flujo y carga diferida por ruta. El backend se divide por capacidad de negocio; cada servicio mantiene sus contratos, autorización y almacenamiento. La base sólo expone health.
+| Microservicio | Contrato principal | Datos que controla |
+| --- | --- | --- |
+| Identidad | `GET /api/session` e invocación interna para resolver membresía | Membresías activas por sujeto, organización y cuenta |
+| Catálogo | `GET /api/catalog` y lectura interna del catálogo por cuenta | Instantánea versionada de precios, moneda y disponibilidad |
+| Pedidos | `POST /api/orders`, listado y detalle | Pedido inmutable y registro de idempotencia en una transacción |
+| Surtido | Consulta y actualización en `/api/fulfillment/{orderId}` | Estado, cantidades entregadas y versión condicional |
+| Salud | `GET /api/health` | Sin acceso a datos de negocio |
 
-HTTP API y Lambda Node.js 24 ARM64 atienden comandos y consultas cortas. DynamoDB `PAY_PER_REQUEST` conserva el estado. El catálogo futuro tendrá su propia tabla; el servicio de pedidos consume una versión autorizada de su contrato sin escribir directamente en los datos del catálogo.
+El access token de un cliente público Cognito llega a la API mediante OAuth con PKCE. Un JWT válido identifica al sujeto. Identidad revalida su membresía para cada operación. El comprador opera sobre sus pedidos y el vendedor sobre los de su cuenta. Una membresía inactiva, ambigua o de otra cuenta deniega acceso. Las invocaciones entre dominios usan IAM. Cada dominio escribe sólo en su propia tabla.
 
-## Límites de servicio previstos
+Pedidos consulta el contrato interno de Catálogo para fijar precios. Si cambió la versión propuesta por el comprador, se requiere una nueva confirmación. La clave de reintento está acotada a la organización, cuenta y comprador. El histórico conserva los importes de la aceptación original. Surtido consulta la visibilidad del pedido en el servicio propietario y persiste cambios con la versión esperada.
 
-| Servicio | Responsabilidad | Almacenamiento |
-|---|---|---|
-| Identidad/cuentas | Resolver organización y cuenta de comprador | Tabla propia futura |
-| Catálogo | Productos autorizados, precios y versiones por cuenta | Tabla propia futura |
-| Pedidos | Totales, confirmación idempotente y pedidos históricos | OrdersTable |
-| Surtido | Cantidades entregadas y evolución del pedido | Límite de servicio documentado; persistencia definida en TASK-006 |
-| Notificaciones | Avisos después de confirmar pedidos/cambios | SQS y DLQ cuando se implemente el primer consumidor |
+Los handlers escalan como funciones separadas. SAM agrupa los dominios en un stack de backend por ambiente para coordinar los contratos de esta primera entrega. Otro stack administra el alojamiento web. Las interacciones de este flujo son síncronas. Se evaluarán SQS y una DLQ al implementar notificaciones con un consumidor real.
 
-La plantilla actual materializa HTTP API, health, logs y OrdersTable. Los límites futuros no se anuncian como endpoints ya implementados.
+Los tres ambientes tienen subdominios, stacks, tablas, roles y pools propios. El stack web consume outputs del backend y requiere un certificado ACM en us-east-1 y la zona de Route 53 correspondiente. La Function URL de SSR exige IAM y CloudFront firma sus solicitudes mediante OAC. La política de caché evita compartir HTML, configuración y respuestas de la API entre usuarios. El navegador puede conservar los bundles con hash. El callback OAuth no pasa parámetros a Angular durante SSR.
 
-## Patrones y consistencia
-
-- **Tenant boundary:** membresía derivada del JWT validado y comprobada en cada operación.
-- **Optimistic concurrency:** versión esperada y condición en la escritura; una lectura seguida de escritura incondicional no protege la operación.
-- **Idempotencia:** clave acotada a organización y usuario/cuenta, hash del comando y resultado persistido en la misma transacción que el cambio.
-- **Inmutabilidad del pedido:** el servidor fija precios/moneda antes de confirmar; una recompra genera otro pedido y no reescribe el anterior.
-- **Mensajería por necesidad:** SQS con DLQ para avisos y reintentos de consumidores. No agregar un bus sin productores/consumidores definidos.
-- **Orquestación:** no usar Step Functions para el CRUD. Añadir una máquina de estados sólo si un proceso real requiere esperas, recuperación por etapa o compensación.
-
-## API y seguridad
-
-`GET /api/health` es público y no consulta datos de negocio. Las demás rutas no están creadas. Antes de añadirlas, configurar Cognito/JWT y permisos por recurso. Mantener CORS restringido a los orígenes de cada ambiente; la base usa mismo origen/proxy y no declara comodines.
-
-La Lambda de health carece de permisos para la tabla. Los permisos de pedidos se añadirán sólo a su rol y acciones concretas.
-
-## Ambientes y promoción
-
-Tres stacks independientes en `infra/environments.json`: development/development, testing/testing y production/main. Nombres físicos generados por CloudFormation evitan colisiones de tablas y buckets. Idealmente usar cuentas AWS separadas; si se usa una cuenta al inicio, exigir roles OIDC y recursos separados por stack. No compartir datos, secretos ni pools de usuarios entre ambientes.
-
-GitHub valida la cadena `development → testing → main`. Una promoción no debe reconstruir reglas de negocio diferentes ni usar secretos de otro ambiente. La base no tiene despliegue automático de AWS configurado.
-
-## Costos y operación
-
-Sin instancias, NAT Gateway, balanceador, OpenSearch ni capacidad Lambda aprovisionada. El cómputo se factura por uso; DynamoDB usa capacidad bajo demanda. Persisten costos posibles por almacenamiento, logs, backups y transferencia. No se promete costo cero.
-
-Logs: 14 días. Point-in-time recovery de DynamoDB está activo sólo en producción; debe presupuestarse antes del piloto. Tabla usa `Retain`: borrar el stack no elimina los datos ni sus costos. Documentar retención y limpieza antes de datos reales. Presupuestos, alertas y prueba de restauración son condiciones del piloto.
-
-## Estado verificable
-
-`services/domain/order.mjs` ofrece `prepareOrder` y `acceptIdempotentOrder`: calcula unidades monetarias enteras, valida cantidades y duplicados, controla organización/comprador y detecta reintentos. Los precios deben venir de un catálogo autorizado del servidor. El registro de idempotencia devuelto aún no se persiste.
-
-Las seis pruebas de dominio pasan con Node 24. No hay garantía de concurrencia distribuida hasta implementar y verificar el repositorio transaccional.
-
+[Diagrama](diagram.mmd) · [Decisión de alojamiento](adr/001-web-lambda.md) · [Mapa de ambientes](../../infra/environments.json) · [Operación](../operacion.md).

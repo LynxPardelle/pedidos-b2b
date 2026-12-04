@@ -1,10 +1,10 @@
 # Ambientes y promoción
 
-| Ambiente GitHub | Rama exacta | Stack |
+| Ambiente GitHub | Rama exacta | Stack de backend |
 | --- | --- | --- |
-| development | development | pedidos-b2b-development |
-| testing | testing | pedidos-b2b-testing |
-| production | main | pedidos-b2b-production |
+| development | development | surtironda-development |
+| testing | testing | surtironda-testing |
+| production | main | surtironda-production |
 
 El cambio entra en development. Se promueve por PR development → testing → main usando merge commits. Testing y main requieren zoo/ci y zoo/promotion/testing o zoo/promotion/production. Los tres carriles bloquean borrado y force push; no hay bypass configurado.
 
@@ -16,7 +16,7 @@ Se conserva el modelo de cero aprobaciones obligatorias de la primera ronda para
 
 El deploy está desactivado por defecto: sólo se habilita con ENABLE_AWS_DEPLOY=true como variable de repositorio después de configurar y probar los ambientes. AWS_DEPLOY_ROLE_ARN y AWS_REGION son variables de cada GitHub Environment; no se almacenan claves AWS de larga duración. El rol debe aceptar OIDC aud=sts.amazonaws.com y sub=repo:LynxPardelle/pedidos-b2b:environment:<ambiente>, limitado a su stack y recursos.
 
-El job de despliegue depende de CI, comprueba la rama y sólo despliega el backend. Comprueba el output HealthUrl y el ambiente devuelto. El artefacto Angular se guarda en Actions; su alojamiento web se completa en la siguiente fase. No se han provisionado cuentas, roles, dominios ni certificados.
+La entrega depende de CI y comprueba la rama. Despliega primero el backend, recupera el artefacto SSR verificado de la misma revisión y entrega el stack web. Comprueba el HTML por el dominio del ambiente, health y el cliente de Cognito. Consultar `docs/operacion.md` e `infra/environments.json` para los dos stacks, alias y variables de certificado y zona. Los resultados históricos siguientes corresponden al repositorio en la fecha registrada.
 
 ## Verificación y reversión
 

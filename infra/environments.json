@@ -3,19 +3,24 @@
     "branch": "development",
     "stage": "development",
     "samConfigEnv": "development",
-    "stackName": "pedidos-b2b-development"
+    "stackName": "surtironda-development",
+    "webHost": "surtironda-dev.lynxpardelle.com",
+    "webStack": "surtironda-web-development"
   },
   "testing": {
     "branch": "testing",
     "stage": "testing",
     "samConfigEnv": "testing",
-    "stackName": "pedidos-b2b-testing"
+    "stackName": "surtironda-testing",
+    "webHost": "surtironda-testing.lynxpardelle.com",
+    "webStack": "surtironda-web-testing"
   },
   "production": {
     "branch": "main",
     "stage": "production",
     "samConfigEnv": "production",
-    "stackName": "pedidos-b2b-production"
+    "stackName": "surtironda-production",
+    "webHost": "surtironda.lynxpardelle.com",
+    "webStack": "surtironda-web-production"
   }
 }
-
