@@ -1,0 +1,12 @@
+.product, .order, .actions, .buttons { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.product, .order { border-top: 1px solid #d9e3dc; padding: 0.9rem 0; }
+.product strong, .product small, .order small { display: block; }
+small { color: #465c52; line-height: 1.6; overflow-wrap: anywhere; }
+label { font-size: 0.85rem; font-weight: 650; }
+input { display: block; width: 6rem; padding: 0.5rem; border: 1px solid #73887b; border-radius: 4px; font: inherit; }
+.actions { margin-block: 1rem; }
+.actions h2 { margin: 0; }
+.buttons { gap: 0.5rem; }
+.reference { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.error, .notice { border-left: 4px solid #276345; background: white; padding: 1rem; }
+.error { border-color: #a13131; }

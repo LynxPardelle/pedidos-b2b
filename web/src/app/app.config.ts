@@ -1,5 +1,14 @@
-import {ApplicationConfig,provideBrowserGlobalErrorListeners} from '@angular/core';
-import {provideRouter} from '@angular/router';
-import {provideHttpClient} from '@angular/common/http';
-import {routes} from './app.routes';
-export const appConfig:ApplicationConfig={providers:[provideBrowserGlobalErrorListeners(),provideRouter(routes),provideHttpClient()]};
+import { provideHttpClient } from '@angular/common/http';
+import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { provideClientHydration, withNoHttpTransferCache } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
+import { routes } from './app.routes';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideBrowserGlobalErrorListeners(),
+    provideRouter(routes),
+    provideHttpClient(),
+    provideClientHydration(withNoHttpTransferCache()),
+  ],
+};

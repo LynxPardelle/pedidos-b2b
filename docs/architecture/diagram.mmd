@@ -1,10 +1,17 @@
 flowchart LR
-    User["Usuario autorizado"] --> Web["Angular + SignalStore"]
-    Web --> Api["API Gateway HTTP API"]
-    Api --> Health["Lambda health implementada"]
-    Web -. "flujo de negocio pendiente" .-> Auth["Cognito JWT + membresía"]
-    Auth -.-> Service["Catálogo y pedidos"]
-    Service -.-> Domain["Dominio puro implementado"]
-    Service -. "persistencia pendiente" .-> Table["DynamoDB por servicio"]
-    Service -. "eventos confirmados futuros" .-> Queue["SQS + DLQ"]
-
+  Browser[Navegador] --> Edge[CloudFront del ambiente]
+  Edge -->|HTML y assets · OAC| SSR[Lambda Angular SSR]
+  Browser <-->|OAuth con PKCE| Auth[Cognito]
+  Edge -->|/api/*| API[API Gateway HTTP API]
+  API -->|JWT| Identity[Lambda identidad]
+  API -->|JWT| Catalog[Lambda catálogo]
+  API -->|JWT| Orders[Lambda pedidos]
+  API -->|JWT| Fulfillment[Lambda surtido]
+  API -->|público| Health[Lambda health]
+  Catalog & Orders & Fulfillment -->|membresía| Identity
+  Orders -->|precios autorizados| Catalog
+  Fulfillment -->|pedido autorizado| Orders
+  Identity --> Memberships[(Membresías)]
+  Catalog --> Products[(Catálogos)]
+  Orders --> Ledger[(Pedidos e idempotencia)]
+  Fulfillment --> Deliveries[(Surtidos)]
