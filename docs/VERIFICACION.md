@@ -1,5 +1,9 @@
 # Verificación de SurtiRonda
 
+## Beta en AWS · 3 de diciembre de 2026
+
+En development se probó el origen público detrás de CloudFront con tres sesiones reales de Cognito y datos inventados. La prueba completó compra, reenvío tras respuesta perdida, recompra con precio nuevo e histórico intacto, surtido parcial y completo, separación entre organizaciones y revocación de membresía con un token aún vigente. Veinte confirmaciones concurrentes devolvieron el mismo pedido. Dos cambios de surtido que presentaron la misma versión produjeron una aceptación. Las identidades y catálogos del ensayo se limpiaron al finalizar.
+
 ## Implementación local del 3 de diciembre de 2026
 
 - Build Angular de producción con bundle de navegador y servidor. El smoke invoca el handler empaquetado para portada, ruta profunda, assets y configuración. El HTML de callback omite los parámetros de OAuth.
