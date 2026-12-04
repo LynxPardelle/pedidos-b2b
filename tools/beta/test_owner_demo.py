@@ -53,6 +53,19 @@ class OwnerDemo(unittest.TestCase):
             create_identity(pool, POOL, actor, True)
         self.assertEqual(pool.admin_set_user_password.call_count, 1)
 
+    def test_testing_uses_separate_secure_paths_and_rejects_cross_stage_records(self):
+        client = Mock()
+        client.get_parameter.side_effect = missing("ParameterNotFound")
+        test_stack = STACK.replace("production", "testing")
+        actor = secret_for(client, test_stack, POOL, "seller", True, stage="testing")
+        self.assertEqual(actor["url"], "https://surtironda-testing.lynxpardelle.com/pedidos")
+        self.assertEqual(client.put_parameter.call_args.kwargs["Name"], "/surtironda/testing/beta-demo/seller")
+        client.get_parameter.side_effect = None
+        client.get_parameter.return_value = {"Parameter": {"Type": "SecureString", "Value": json.dumps(actor)}}
+        with self.assertRaises(Refused):
+            secret_for(client, STACK, POOL, "seller", False)
+        self.assertEqual(client.get_parameter.call_args.kwargs["Name"], "/surtironda/production/beta-demo/seller")
+
     def test_refuses_foreign_catalog_and_additional_memberships(self):
         db = Mock()
         values = {"PK": "scope", "SK": "item", "demoOwner": "ours"}

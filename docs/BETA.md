@@ -63,3 +63,20 @@ Para obtener el correo y contraseña del rol deseado, el propietario ejecuta una
 aws ssm get-parameter --region us-east-1 --name /surtironda/production/beta-demo/buyer --with-decryption --query Parameter.Value --output text --no-cli-pager
 aws ssm get-parameter --region us-east-1 --name /surtironda/production/beta-demo/seller --with-decryption --query Parameter.Value --output text --no-cli-pager
 ```
+
+### Demo privada de testing
+
+Para preparar o revisar las cuentas persistentes del ambiente testing, usa el mismo rol operador del ambiente con los siguientes comandos desde la raíz. El script conserva los parámetros existentes al repetir la operación. Producción sigue siendo el valor predeterminado cuando se omite el ambiente.
+
+```powershell
+$cuentaAwsTesting = Read-Host 'ID de la cuenta AWS de testing'
+python -B tools/beta/owner_demo.py --stage testing --region us-east-1 --aws-account $cuentaAwsTesting --apply
+node --use-system-ca tools/beta/demo-smoke.mjs us-east-1 $cuentaAwsTesting testing
+```
+
+Abre https://surtironda-testing.lynxpardelle.com/pedidos y pulsa **Iniciar sesión**. El propietario puede consultar en una terminal privada las credenciales del comprador o del vendedor. Cada rol cuenta con una identidad distinta y ambos comparten el catálogo de demostración de testing.
+
+```powershell
+aws ssm get-parameter --region us-east-1 --name /surtironda/testing/beta-demo/buyer --with-decryption --query Parameter.Value --output text --no-cli-pager
+aws ssm get-parameter --region us-east-1 --name /surtironda/testing/beta-demo/seller --with-decryption --query Parameter.Value --output text --no-cli-pager
+```

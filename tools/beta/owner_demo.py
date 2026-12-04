@@ -11,8 +11,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 
-HOST = "https://surtironda.lynxpardelle.com"
-PREFIX = "/surtironda/production/beta-demo/"
+HOSTS = {"production": "https://surtironda.lynxpardelle.com", "testing": "https://surtironda-testing.lynxpardelle.com"}
 OWNER = "surtironda-owner-demo-v1"
 ACCOUNT = "demostracion"
 PRODUCTS = {"version": "demo-1", "currency": "MXN", "items": [
@@ -28,9 +27,9 @@ def code(error):
     return error.response.get("Error", {}).get("Code", "")
 
 
-def validate_secret(raw, stack_id, pool, role):
+def validate_secret(raw, stack_id, pool, role, stage):
     if (raw.get("owner") != OWNER or raw.get("stack") != stack_id or raw.get("pool") != pool
-            or raw.get("role") != role or raw.get("url") != HOST + "/pedidos"
+            or raw.get("role") != role or raw.get("url") != HOSTS[stage] + "/pedidos"
             or not re.fullmatch(r"[0-9a-f]{32}", raw.get("nonce", ""))
             or raw.get("email") != "demo." + role + "." + raw["nonce"] + "@example.invalid"
             or not isinstance(raw.get("password"), str) or len(raw["password"]) < 40):
@@ -38,14 +37,14 @@ def validate_secret(raw, stack_id, pool, role):
     return raw
 
 
-def secret_for(ssm, stack_id, pool, role, apply):
-    name = PREFIX + role
+def secret_for(ssm, stack_id, pool, role, apply, stage="production"):
+    name = f"/surtironda/{stage}/beta-demo/{role}"
 
     def read():
         param = ssm.get_parameter(Name=name, WithDecryption=True)["Parameter"]
         if param["Type"] != "SecureString":
             raise Refused("El parámetro existente no tiene el tipo SecureString.")
-        return validate_secret(json.loads(param["Value"]), stack_id, pool, role)
+        return validate_secret(json.loads(param["Value"]), stack_id, pool, role, stage)
 
     try:
         return read()
@@ -55,13 +54,13 @@ def secret_for(ssm, stack_id, pool, role, apply):
     if not apply:
         return None
     nonce = secrets.token_hex(16)
-    value = {"owner": OWNER, "stack": stack_id, "pool": pool, "role": role, "url": HOST + "/pedidos",
+    value = {"owner": OWNER, "stack": stack_id, "pool": pool, "role": role, "url": HOSTS[stage] + "/pedidos",
              "nonce": nonce, "email": "demo." + role + "." + nonce + "@example.invalid",
              "password": "Sr1!" + secrets.token_urlsafe(32)}
     try:
         ssm.put_parameter(Name=name, Value=json.dumps(value, separators=(",", ":")),
                           Type="SecureString", Tier="Standard", Overwrite=False,
-                          Description="SurtiRonda production owner demo " + role)
+                          Description=f"SurtiRonda {stage} owner demo {role}")
     except ClientError as error:
         if code(error) != "ParameterAlreadyExists":
             raise
@@ -136,17 +135,20 @@ def ensure_owned_row(db, table, fields, apply, identity=False):
             verify(existing())
 
 
-def run(region, account, apply, profile=None):
+def run(region, account, apply, profile=None, stage="production"):
+    if stage not in HOSTS:
+        raise Refused("Sólo se admite testing o production.")
+    stack_name = "surtironda-" + stage
     if not re.fullmatch(r"[a-z]{2}(-[a-z0-9]+)+-\d+", region) or not re.fullmatch(r"\d{12}", account):
         raise Refused("Indica región e ID de cuenta AWS válidos.")
     session = boto3.Session(profile_name=profile, region_name=region)
-    stack = session.client("cloudformation").describe_stacks(StackName="surtironda-production")["Stacks"][0]
+    stack = session.client("cloudformation").describe_stacks(StackName=stack_name)["Stacks"][0]
     arn = stack["StackId"].split(":")
     outputs = {o["OutputKey"]: o["OutputValue"] for o in stack["Outputs"]}
-    if (arn[3:5] != [region, account] or stack["StackName"] != "surtironda-production" or outputs["Stage"] != "production"
+    if (arn[3:5] != [region, account] or stack["StackName"] != stack_name or outputs["Stage"] != stage
             or stack["StackStatus"] not in ("CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE")
             or not outputs["UserPoolId"].startswith(region + "_")):
-        raise Refused("La región, cuenta o stack no coincide con producción.")
+        raise Refused("La región, cuenta o stack no coincide con el ambiente solicitado.")
     pool = outputs["UserPoolId"]
     org = "demo-" + hashlib.sha256(stack["StackId"].encode()).hexdigest()[:20]
     commerce = f"ORG#{org}#ACCOUNT#{ACCOUNT}"
@@ -155,7 +157,7 @@ def run(region, account, apply, profile=None):
         "PK": commerce, "SK": "CATALOG", "demoOwner": OWNER,
         "data": json.dumps(PRODUCTS, separators=(",", ":"))}, apply)
     for role in ("buyer", "seller"):
-        actor = secret_for(ssm, stack["StackId"], pool, role, apply)
+        actor = secret_for(ssm, stack["StackId"], pool, role, apply, stage)
         if actor is None:
             continue
         sub = create_identity(cognito, pool, actor, apply)
@@ -167,7 +169,7 @@ def run(region, account, apply, profile=None):
             fields["buyerId"] = sub
         ensure_owned_row(db, outputs["MembershipsTableName"], fields, apply, identity=True)
     print("Demo de propietario preparada." if apply else "Previsualización de la demo completada. --apply prepara los elementos ausentes.")
-    print("Parámetros SecureString:", PREFIX + "buyer", PREFIX + "seller")
+    print("Parámetros SecureString:", *(f"/surtironda/{stage}/beta-demo/{role}" for role in ("buyer", "seller")))
 
 
 if __name__ == "__main__":
@@ -176,10 +178,11 @@ if __name__ == "__main__":
     parser.add_argument("--region", required=True)
     parser.add_argument("--aws-account", required=True)
     parser.add_argument("--profile")
+    parser.add_argument("--stage", choices=HOSTS, default="production")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     try:
-        run(args.region, args.aws_account, args.apply, args.profile)
+        run(args.region, args.aws_account, args.apply, args.profile, args.stage)
     except Exception as err:
         # Avoid emitting SDK payloads, arguments or credentials.
         reason = str(err) if isinstance(err, Refused) else code(err) if isinstance(err, ClientError) else type(err).__name__
