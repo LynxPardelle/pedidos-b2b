@@ -1,47 +1,30 @@
-# Pedidos B2B
+# SurtiRonda
 
-Recibir pedidos recurrentes de compradores empresariales con precios autorizados por cuenta, importes exactos y seguimiento de surtido.
+Portal de pedidos recurrentes para distribuidores y mayoristas. Cada comprador ve el catálogo de su cuenta, confirma un pedido con precios del servidor, consulta el surtido y puede repetirlo a precios vigentes.
 
-Producto nuevo de ZooBeriah Systems inspirado en el dominio de [TiendaDigital](https://github.com/LynxPardelle/TiendaDigital). La base se escribió de forma independiente: no incluye código, marca, contenido ni datos del proyecto de referencia.
+La dirección prevista de producción es **surtironda.lynxpardelle.com**. El identificador del repositorio GitHub sigue siendo `LynxPardelle/pedidos-b2b` para conservar el historial y los controles de promoción.
 
-## Alcance de esta preparación
+## Aplicación
 
-- Frontend Angular 22.3 con componentes standalone y NgRx SignalStore.
-- Endpoint serverless `GET /api/health`; infraestructura SAM con Lambda Node.js 24 ARM64, HTTP API y almacenamiento DynamoDB bajo demanda.
-- Modelo de dominio puro con seis pruebas de reglas. `services/domain/order.mjs` ofrece `prepareOrder` y `acceptIdempotentOrder`: calcula unidades monetarias enteras, valida cantidades y duplicados, controla organización/comprador y detecta reintentos. Los precios deben venir de un catálogo autorizado del servidor. El registro de idempotencia devuelto aún no se persiste.
-- Plan por fases para conectar identidad, persistencia, interfaz y piloto. El flujo comercial todavía no está disponible de extremo a extremo.
+Angular standalone y NgRx SignalStore sirven la portada y el portal en `/pedidos`. CloudFront entrega el HTML renderizado por una Lambda SSR y envía `/api/*` a API Gateway. Cognito autentica al usuario. Identidad, catálogo, pedidos y surtido tienen funciones y tablas separadas. Los precios y el ámbito de la operación se resuelven en el servidor.
 
-## Arranque y comprobación
+## Trabajar en local
 
-Desde la raíz, usar los scripts de `package.json` para preparar y arrancar la base. Comandos directos de comprobación:
+Se requiere Node.js 24.15 o superior dentro de la serie 24. Desde la raíz:
 
-```powershell
-node --test services/domain/order.test.mjs
+```sh
+npm ci
 npm --prefix web ci
-npm --prefix web run build
+npm run check:config
+npm test
+npm run test:web
+npm run build:web
+npm run package:web
+npm run smoke:ssr
+npx --no-install playwright-core install chromium
+npm run test:browser
 ```
 
-La consola Angular de preparación consulta el health mediante el proxy local. Las pruebas de dominio no necesitan AWS ni credenciales. El comando de servidor local y el resto de las verificaciones están definidos en los scripts de la raíz.
+Con DynamoDB Local en ejecución, `npm run test:dynamo` comprueba las escrituras concurrentes en tablas desechables. Usa el puerto 8000 o la variable `DYNAMODB_LOCAL_PORT`. Para ejecutar los servidores de desarrollo y el recorrido de prueba, consulta [base local](docs/BASE-LOCAL.md) y [piloto sintético](docs/PILOTO.md).
 
-## Documentación
-
-- [Producto](docs/PRODUCTO.md): comprador, flujo, límites y validación comercial.
-- [Arquitectura](docs/architecture/ARCHITECTURE.md) y [diagrama](docs/architecture/diagram.mmd).
-- [Plan ejecutable](plan/architecture-foundation-1.md): el primer trabajo pendiente es `TASK-002`: identidad y acceso por comprador/empresa antes de aceptar pedidos desde HTTP.
-- [Operación](docs/operacion.md): ambientes, despliegue futuro, verificación y reversión.
-- [Procedencia](docs/PROVENANCE.md): separación del proyecto original.
-
-## Ambientes
-
-| Ambiente | Rama | Stack |
-|---|---|---|
-| development | development | pedidos-b2b-development |
-| testing | testing | pedidos-b2b-testing |
-| production | main | pedidos-b2b-production |
-
-Los cambios siguen `development → testing → main` mediante PR. Las plantillas y configuración están preparadas; crear el repositorio y sus ambientes no equivale a desplegar recursos de AWS.
-
-
-## Base compartida y operación local
-
-Ver [base local](docs/BASE-LOCAL.md) y [promoción](docs/promocion.md). Instalar con npm --prefix web ci; validar con npm test, npm run check:config, npm run test:web y npm run build:web. Para el recorrido local abrir dos terminales: npm run dev:api y npm run dev:web. Los resultados de preparación quedarán en [verificación](docs/VERIFICACION.md).
+[Producto](docs/PRODUCTO.md) · [Arquitectura](docs/architecture/ARCHITECTURE.md) · [Plan y pendientes](plan/architecture-foundation-1.md) · [Promoción](docs/promocion.md) · [Operación](docs/operacion.md) · [Verificación](docs/VERIFICACION.md).

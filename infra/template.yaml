@@ -1,13 +1,22 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Pedidos B2B - base serverless por ambiente, sin rutas de negocio.
+Description: SurtiRonda - microservicios, identidad y almacenamiento por ambiente.
 Parameters:
   Stage:
     Type: String
     Default: development
     AllowedValues: [development, testing, production]
+Mappings:
+  ProductDomains:
+    development:
+      Host: surtironda-dev.lynxpardelle.com
+    testing:
+      Host: surtironda-testing.lynxpardelle.com
+    production:
+      Host: surtironda.lynxpardelle.com
 Conditions:
   IsProduction: !Equals [!Ref Stage, production]
+  IsDevelopment: !Equals [!Ref Stage, development]
 Globals:
   Function:
     Runtime: nodejs24.x
@@ -17,12 +26,80 @@ Globals:
     Environment:
       Variables:
         STAGE: !Ref Stage
-        PRODUCT_SLUG: pedidos-b2b
+        PRODUCT_SLUG: surtironda
 Resources:
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub surtironda-${Stage}-${AWS::AccountId}-${AWS::Region}
+      UserPoolId: !Ref UserPool
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs:
+        - !Sub
+          - https://${Host}/pedidos
+          - Host: !FindInMap [ProductDomains, !Ref Stage, Host]
+        - !If [IsDevelopment, 'http://localhost:4200/pedidos', !Ref 'AWS::NoValue']
+      LogoutURLs:
+        - !Sub
+          - https://${Host}/
+          - Host: !FindInMap [ProductDomains, !Ref Stage, Host]
+        - !If [IsDevelopment, 'http://localhost:4200/', !Ref 'AWS::NoValue']
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+  MembershipsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
   ProductApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       StageName: $default
+      Auth:
+        DefaultAuthorizer: CognitoAccessAuthorizer
+        Authorizers:
+          CognitoAccessAuthorizer:
+            IdentitySource: '$request.header.Authorization'
+            AuthorizationScopes: [openid]
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${UserPool}
+              audience: [!Ref UserPoolClient]
       DefaultRouteSettings:
         ThrottlingBurstLimit: 20
         ThrottlingRateLimit: 10
@@ -64,7 +141,45 @@ Resources:
             ApiId: !Ref ProductApi
             Path: /api/health
             Method: GET
+            Auth:
+              Authorizer: NONE
             PayloadFormatVersion: '2.0'
+  SessionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /zooberiah/${AWS::StackName}/identity
+      RetentionInDays: 14
+  SessionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../services/
+      Handler: identity/handler.handler
+      LoggingConfig:
+        LogGroup: !Ref SessionLogGroup
+      Environment:
+        Variables:
+          MEMBERSHIPS_TABLE: !Ref MembershipsTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !GetAtt MembershipsTable.Arn
+      Events:
+        Session:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProductApi
+            Path: /api/session
+            Method: GET
+  MembershipReadPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt SessionFunction.Arn
   OrdersTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -85,12 +200,178 @@ Resources:
         SSEEnabled: true
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+  CatalogTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+      SSESpecification: {SSEEnabled: true}
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+  FulfillmentTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+      SSESpecification: {SSEEnabled: true}
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+  CatalogLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /zooberiah/${AWS::StackName}/catalog
+      RetentionInDays: 14
+  CatalogFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../services/
+      Handler: catalog/handler.handler
+      Timeout: 8
+      LoggingConfig:
+        LogGroup: !Ref CatalogLogGroup
+      Environment:
+        Variables:
+          IDENTITY_FUNCTION: !Ref SessionFunction
+          CATALOG_TABLE: !Ref CatalogTable
+      Policies:
+        - !Ref MembershipReadPolicy
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem]
+              Resource: !GetAtt CatalogTable.Arn
+      Events:
+        ListCatalog:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProductApi
+            Path: /api/catalog
+            Method: GET
+            PayloadFormatVersion: '2.0'
+  OrdersLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /zooberiah/${AWS::StackName}/orders
+      RetentionInDays: 14
+  OrdersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../services/
+      Handler: orders/handler.handler
+      Timeout: 20
+      LoggingConfig:
+        LogGroup: !Ref OrdersLogGroup
+      Environment:
+        Variables:
+          IDENTITY_FUNCTION: !Ref SessionFunction
+          ORDERS_TABLE: !Ref OrdersTable
+          CATALOG_FUNCTION: !Ref CatalogFunction
+      Policies:
+        - !Ref MembershipReadPolicy
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+              Resource: !GetAtt OrdersTable.Arn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt CatalogFunction.Arn
+      Events:
+        GetOrders:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProductApi
+            Path: /api/orders
+            Method: GET
+            PayloadFormatVersion: '2.0'
+        ConfirmOrder:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProductApi
+            Path: /api/orders
+            Method: POST
+            PayloadFormatVersion: '2.0'
+        GetOrder:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProductApi
+            Path: /api/orders/{orderId}
+            Method: GET
+            PayloadFormatVersion: '2.0'
+  FulfillmentLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /zooberiah/${AWS::StackName}/fulfillment
+      RetentionInDays: 14
+  FulfillmentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../services/
+      Handler: fulfillment/handler.handler
+      Timeout: 27
+      LoggingConfig:
+        LogGroup: !Ref FulfillmentLogGroup
+      Environment:
+        Variables:
+          IDENTITY_FUNCTION: !Ref SessionFunction
+          FULFILLMENT_TABLE: !Ref FulfillmentTable
+          ORDERS_FUNCTION: !Ref OrdersFunction
+      Policies:
+        - !Ref MembershipReadPolicy
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt FulfillmentTable.Arn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt OrdersFunction.Arn
+      Events:
+        GetFulfillment:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProductApi
+            Path: /api/fulfillment/{orderId}
+            Method: GET
+            PayloadFormatVersion: '2.0'
+        UpdateFulfillment:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProductApi
+            Path: /api/fulfillment/{orderId}
+            Method: PATCH
+            PayloadFormatVersion: '2.0'
 Outputs:
+  ApiDomain:
+    Value: !Sub ${ProductApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  CognitoDomain:
+    Value: !Sub https://${UserPoolDomain}.auth.${AWS::Region}.amazoncognito.com
+  CognitoClientId:
+    Value: !Ref UserPoolClient
+  UserPoolId:
+    Value: !Ref UserPool
+  MembershipsTableName:
+    Value: !Ref MembershipsTable
   HealthUrl:
     Value: !Sub https://${ProductApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api/health
   Stage:
     Value: !Ref Stage
   OrdersTableName:
-    Description: Pedidos e idempotencia del servicio de órdenes; el catálogo futuro tendrá su propio almacenamiento.
+    Description: Pedidos confirmados y registros de idempotencia.
     Value: !Ref OrdersTable
+  CatalogTableName:
+    Value: !Ref CatalogTable
+  FulfillmentTableName:
+    Value: !Ref FulfillmentTable
 

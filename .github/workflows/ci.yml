@@ -20,38 +20,65 @@ jobs:
   verify:
     name: zoo/ci
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: '24'
         cache: npm
-        cache-dependency-path: web/package-lock.json
+        cache-dependency-path: |
+          package-lock.json
+          web/package-lock.json
     - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
       with:
         python-version: '3.12'
     - run: python -m pip install cfn-lint==1.60.1
+    - run: npm ci
     - run: npm run check:config
     - run: npm test
-    - run: cfn-lint -t infra/template.yaml
+    - run: cfn-lint -t infra/template.yaml infra/web.yaml
     - run: npm --prefix web ci
     - run: npm run test:web
     - run: npm run build:web
+    - run: npm run package:web
+    - run: npm run smoke:ssr
+    - run: npx --no-install playwright-core install --with-deps chromium
+    - run: npm run test:browser
+    - name: Concurrencia en DynamoDB Local
+      env:
+        DYNAMODB_LOCAL_PORT: '19847'
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSLo dynamodb.zip https://s3.us-west-2.amazonaws.com/dynamodb-local/dynamodb_local_latest.zip
+        echo 'a3cb28740ea3875a7b0e14cfb13ced686f36ce27bc00f13f8a7d72ddeee6c9b1  dynamodb.zip' | sha256sum -c -
+        unzip -qo dynamodb.zip -d dynamodb
+        cd dynamodb
+        java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -inMemory -sharedDb -port "$DYNAMODB_LOCAL_PORT" -disableTelemetry > "$RUNNER_TEMP/dynamodb.log" 2>&1 &
+        pid=$!
+        trap 'kill "$pid" 2>/dev/null || true' EXIT
+        for i in {1..30}; do
+          if curl -s -o /dev/null "http://127.0.0.1:$DYNAMODB_LOCAL_PORT"; then break; fi
+          sleep 1
+        done
+        cd "$GITHUB_WORKSPACE"
+        npm run test:dynamo
+        node tools/seed-pilot.mjs --exercise
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: web-${{ github.sha }}
-        path: web/dist/
+        path: web/dist/lambda/
         if-no-files-found: error
         retention-days: 7
   deploy-backend:
-    name: Backend del ambiente
+    name: Microservicios y web del ambiente
     needs: verify
-    if: github.event_name != 'pull_request' && vars.ENABLE_AWS_DEPLOY == 'true'
+    if: github.event_name != 'pull_request' && contains(fromJSON('["development","testing","main"]'), github.ref_name) && vars.ENABLE_AWS_DEPLOY == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
       id-token: write
     environment:
       name: ${{ github.ref_name == 'main' && 'production' || github.ref_name == 'testing' && 'testing' || 'development' }}
@@ -67,9 +94,11 @@ jobs:
       env:
         AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         AWS_REGION: ${{ vars.AWS_REGION }}
+        WEB_CERTIFICATE_ARN: ${{ vars.WEB_CERTIFICATE_ARN }}
+        WEB_ZONE_ID: ${{ vars.WEB_ZONE_ID }}
       run: |
         node tools/check-config.mjs "$GITHUB_REF_NAME"
-        test -n "$AWS_DEPLOY_ROLE_ARN" && test -n "$AWS_REGION"
+        test -n "$AWS_DEPLOY_ROLE_ARN" && test -n "$AWS_REGION" && test -n "$WEB_ZONE_ID" && test -n "$WEB_CERTIFICATE_ARN"
         stage=$(node --input-type=module -e "import {stageForBranch} from './tools/check-config.mjs'; console.log(stageForBranch(process.env.GITHUB_REF_NAME))")
         echo "DEPLOY_STAGE=$stage" >> "$GITHUB_ENV"
     - uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17
@@ -79,6 +108,10 @@ jobs:
       with:
         role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         aws-region: ${{ vars.AWS_REGION }}
+    - name: Recuperar el bundle SSR verificado
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh run download "$GITHUB_RUN_ID" -n "web-$GITHUB_SHA" -D web/dist/lambda
     - name: Empaquetar y desplegar backend
       working-directory: infra
       run: |
@@ -89,3 +122,19 @@ jobs:
         stack=$(node --input-type=module -e "import fs from 'node:fs'; console.log(JSON.parse(fs.readFileSync('infra/environments.json'))[process.env.DEPLOY_STAGE].stackName)")
         api=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].Outputs[?OutputKey=='HealthUrl'].OutputValue | [0]" --output text)
         curl --fail --silent --show-error "$api" | node --input-type=module -e "let text='';for await(const chunk of process.stdin)text+=chunk;const result=JSON.parse(text);if(result.status!=='ok'||result.stage!==process.env.DEPLOY_STAGE)process.exit(1);console.log('Backend verified')"
+
+    - name: Entregar SSR y comprobar entrada pública del ambiente
+      env:
+        WEB_CERTIFICATE_ARN: ${{ vars.WEB_CERTIFICATE_ARN }}
+        WEB_ZONE_ID: ${{ vars.WEB_ZONE_ID }}
+      run: |
+        stack=$(node -p "require('./infra/environments.json')[process.env.DEPLOY_STAGE].stackName")
+        web=$(node -p "require('./infra/environments.json')[process.env.DEPLOY_STAGE].webStack")
+        host=$(node -p "require('./infra/environments.json')[process.env.DEPLOY_STAGE].webHost")
+        outputs=$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].Outputs')
+        output() { jq -er --arg key "$1" '.[] | select(.OutputKey==$key) | .OutputValue' <<< "$outputs"; }
+        sam deploy --template-file infra/web.yaml --stack-name "$web" --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset --parameter-overrides "Stage=$DEPLOY_STAGE" "ApiDomain=$(output ApiDomain)" "CognitoDomain=$(output CognitoDomain)" "CognitoClientId=$(output CognitoClientId)" "CertificateArn=$WEB_CERTIFICATE_ARN" "HostedZoneId=$WEB_ZONE_ID"
+        curl -fsS --retry 6 --retry-all-errors "https://$host/pedidos" -o "$RUNNER_TEMP/pedidos.html"
+        grep -q 'SurtiRonda' "$RUNNER_TEMP/pedidos.html"
+        curl -fsS "https://$host/api/health" | jq -e --arg stage "$DEPLOY_STAGE" '.status=="ok" and .stage==$stage and .service=="surtironda"'
+        curl -fsS "https://$host/auth-config.json" | jq -e --arg client "$(output CognitoClientId)" '.clientId==$client'

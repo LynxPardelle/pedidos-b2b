@@ -1,4 +1,4 @@
-process.env.PRODUCT_SLUG ??= 'pedidos-b2b';
+process.env.PRODUCT_SLUG ??= 'surtironda';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {handler} from './health/index.mjs';

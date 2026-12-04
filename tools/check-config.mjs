@@ -13,6 +13,9 @@ export function validateEnvironments(environments){
   const value=environments[stage];
   if(value.branch!==branch||value.stage!==stage||value.samConfigEnv!==stage)throw new Error('Wrong mapping for '+stage);
   if(typeof value.stackName!=='string'||!value.stackName.endsWith('-'+stage)||stacks.has(value.stackName))throw new Error('Stacks must be isolated');
+  const hostLabel = { development: 'surtironda-dev', testing: 'surtironda-testing', production: 'surtironda' }[stage];
+  if (value.webHost !== hostLabel + '.lynxpardelle.com' || value.webStack !== 'surtironda-web-' + stage
+      || value.stackName !== 'surtironda-' + stage) throw new Error('Wrong SurtiRonda deployment target: ' + stage);
   stacks.add(value.stackName);
  }
  return environments;

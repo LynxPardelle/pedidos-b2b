@@ -1,0 +1,119 @@
+<main>
+  <header class="masthead">
+    <a routerLink="/">SurtiRonda</a>
+    @if (store.signedIn()) {
+      <button class="secondary" (click)="store.signOut()" [disabled]="store.busy()">Cerrar sesión</button>
+    }
+  </header>
+  <h1>{{ store.membership()?.role === 'seller' ? 'Pedidos de la cuenta' : 'Mis pedidos' }}</h1>
+  <div aria-live="polite">
+    @if (store.busy()) { <p>Procesando…</p> }
+    @if (store.notice()) { <p class="notice">{{ store.notice() }}</p> }
+  </div>
+  @if (store.error()) { <p role="alert" class="error">{{ store.error() }}</p> }
+
+  @if (!store.signedIn()) {
+    <section aria-labelledby="access">
+      <h2 id="access">Acceso a tu cuenta</h2>
+      <p>Inicia sesión con la cuenta que te dio tu distribuidora.</p>
+      <button (click)="store.signIn()" [disabled]="store.busy()">Iniciar sesión</button>
+    </section>
+  } @else {
+    <button class="secondary" (click)="store.refresh()" [disabled]="store.busy()">Actualizar datos</button>
+
+    @if (store.membership()?.role === 'buyer') {
+      <section aria-labelledby="catalog">
+        <h2 id="catalog">Preparar pedido</h2>
+        @if (store.pending(); as pending) {
+          <p>Hay una confirmación pendiente de verificar. El reintento conserva los artículos y las cantidades del primer envío.</p>
+          <ul>
+            @for (line of pending.command.lines; track line.sku) {
+              <li>{{ line.sku }} · {{ line.quantity }} unidades</li>
+            }
+          </ul>
+          <button (click)="store.confirm()" [disabled]="store.busy()">Reintentar confirmación</button>
+        } @else if (store.catalog(); as catalog) {
+          @if (catalog.items.length) {
+            <p>Elige cuántas unidades necesitas de cada artículo.</p>
+            @for (item of catalog.items; track item.sku) {
+              <div class="product">
+                <div><strong>{{ item.name }}</strong><small>{{ item.sku }} · {{ money(item.unitPriceMinor, catalog.currency) }} por unidad</small></div>
+                <label>Cantidad
+                  <input #qty type="number" min="0" step="1" inputmode="numeric"
+                    [attr.aria-label]="'Cantidad de ' + item.name" [attr.aria-invalid]="store.invalidSkus().includes(item.sku)"
+                    [value]="quantities().get(item.sku) ?? 0"
+                    [disabled]="store.busy()" (input)="store.quantity(item.sku, qty.value)">
+                </label>
+              </div>
+            }
+            <div class="actions">
+              <strong>Total {{ store.total() === null ? 'fuera de rango' : money(store.total()!, catalog.currency) }}</strong>
+              <button (click)="store.confirm()" [disabled]="store.busy() || !store.draft().length || !!store.invalidSkus().length || store.total() === null">Confirmar pedido</button>
+            </div>
+          } @else { <p>No hay artículos disponibles para esta cuenta.</p> }
+        }
+      </section>
+    }
+
+    @if (store.selected(); as order) {
+      <section aria-labelledby="detail">
+        <div class="actions"><h2 id="detail">Detalle del pedido</h2>
+          <button class="secondary" (click)="store.close()" [disabled]="store.busy()">Cerrar detalle</button></div>
+        <p class="reference">{{ order.id }}</p>
+        @for (line of order.lines; track line.sku) {
+          <div class="product"><div><strong>{{ line.sku }}</strong>
+            <small>{{ line.quantity }} × {{ money(line.unitPriceMinor, order.currency) }}</small></div>
+            <span>{{ money(line.subtotalMinor, order.currency) }}</span></div>
+        }
+        <p><strong>Total confirmado {{ money(order.totalMinor, order.currency) }}</strong></p>
+        @if (store.fulfillment(); as progress) {
+          <h3>Avance de surtido · {{ statusNames[progress.status] }}</h3>
+          @for (line of progress.lines; track line.sku) {
+            <div class="product">
+              <div><strong>{{ line.sku }}</strong><small>{{ line.fulfilledQuantity }} de {{ line.orderedQuantity }} unidades surtidas</small></div>
+              @if (store.membership()?.role === 'seller' && (progress.status === 'accepted' || progress.status === 'partially_fulfilled')) {
+                <label>Total surtido
+                  <input #done type="number" step="1" [min]="line.fulfilledQuantity" [max]="line.orderedQuantity"
+                    [attr.aria-label]="'Total surtido de ' + line.sku" [value]="delivered().get(line.sku)"
+                    [disabled]="store.busy()" (input)="setDelivered(line.sku, done.valueAsNumber)">
+                </label>
+              }
+            </div>
+          }
+          @if (store.membership()?.role === 'seller') {
+            <div class="actions">
+              @if (progress.status === 'submitted') {
+                <button (click)="store.fulfill('accepted', [])" [disabled]="store.busy()">Aceptar pedido</button>
+              }
+              @if (progress.status === 'accepted' || progress.status === 'partially_fulfilled') {
+                <button (click)="record()" [disabled]="store.busy() || !canRecord()">Guardar cantidades surtidas</button>
+              }
+              @if (progress.status === 'submitted' || progress.status === 'accepted') {
+                <button class="secondary" (click)="cancel()" [disabled]="store.busy()">Cancelar pedido</button>
+              }
+            </div>
+          }
+        } @else {
+          <button class="secondary" (click)="store.open(order)" [disabled]="store.busy()">Consultar avance</button>
+        }
+      </section>
+    }
+
+    <section aria-labelledby="history">
+      <h2 id="history">Historial de pedidos</h2>
+      @for (order of store.orders(); track order.id) {
+        <div class="order">
+          <div><strong>{{ money(order.totalMinor, order.currency) }}</strong>
+            <small>{{ order.createdAt | date:'dd/MM/yyyy HH:mm' }} · {{ order.id }}</small></div>
+          <div class="buttons">
+            <button class="secondary" (click)="store.open(order)" [disabled]="store.busy()">Ver detalle</button>
+            @if (store.membership()?.role === 'buyer') {
+              <button class="secondary" (click)="store.repeat(order)" [disabled]="store.busy() || !!store.pending()">Repetir pedido</button>
+            }
+          </div>
+        </div>
+      } @empty { @if (!store.busy() && !store.error()) { <p>Todavía no hay pedidos registrados.</p> } }
+      @if (store.nextCursor()) { <button class="secondary" (click)="store.next()" [disabled]="store.busy()">Ver más pedidos</button> }
+    </section>
+  }
+</main>

@@ -1,5 +1,5 @@
 {
-  "name": "pedidos-b2b",
+  "name": "surtironda",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,11 +7,19 @@
     "node": ">=24.15.0 <25"
   },
   "scripts": {
-    "test": "node --test services/health/index.test.mjs services/domain/*.test.mjs tools/*.test.mjs",
+    "test": "node --test services/*/*.test.mjs tools/*.test.mjs",
     "check:config": "node tools/check-config.mjs",
     "test:web": "npm --prefix web test -- --watch=false",
     "build:web": "npm --prefix web run build",
     "dev:api": "node services/local-server.mjs",
-    "dev:web": "npm --prefix web start -- --port 4200 --proxy-config proxy.conf.json"
+    "dev:web": "npm --prefix web start -- --port 4200 --proxy-config proxy.conf.json",
+    "package:web": "node tools/package-web.mjs",
+    "smoke:ssr": "node tools/smoke-ssr.mjs",
+    "test:dynamo": "node --test tools/integration/orders-dynamo.mjs",
+    "test:browser": "node tools/qa/browser-flow.mjs"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-dynamodb": "3.1184.0",
+    "playwright-core": "1.61.0"
   }
 }
