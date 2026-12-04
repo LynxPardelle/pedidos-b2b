@@ -163,6 +163,60 @@ async function validateBackup() {
   assert.equal(backup.BackupDetails.BackupName, proof.target);
   return backup.BackupDetails.BackupStatus === 'AVAILABLE';
 }
+async function rememberAcceptance(table, requestId, eventId) {
+  assert.equal(table.TableArn, arnPrefix + proof.target);
+  assert.ok(table.TableId && requestId);
+  proof.restoreAcceptance = {
+    requestId,
+    eventId,
+    tableId: table.TableId,
+    tableArn: table.TableArn,
+    sourceBackupArn: proof.backupArn,
+  };
+  validateRestoredTarget(table, proof, source, arnPrefix);
+  await save();
+}
+
+// Recover an interruption between acceptance by DynamoDB and persistence of its response.
+// A successful CloudTrail event must match this account, table, backup and creation instant.
+async function recoverAcceptance(table) {
+  const created = table.CreationDateTime.getTime();
+  const when = (ms) => new Date(ms).toISOString();
+  const { Events } = JSON.parse(
+    execFileSync(
+      'aws',
+      [
+        'cloudtrail',
+        'lookup-events',
+        '--region',
+        region,
+        '--lookup-attributes',
+        'AttributeKey=EventName,AttributeValue=RestoreTableFromBackup',
+        '--start-time',
+        when(created - 5000),
+        '--end-time',
+        when(created + 5000),
+        '--output',
+        'json',
+        '--no-cli-pager',
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  const matches = Events.map((row) => JSON.parse(row.CloudTrailEvent)).filter(
+    (event) =>
+      event.eventSource === 'dynamodb.amazonaws.com' &&
+      event.eventName === 'RestoreTableFromBackup' &&
+      !event.errorCode &&
+      event.recipientAccountId === account &&
+      event.awsRegion === region &&
+      event.requestParameters?.backupArn === proof.backupArn &&
+      event.requestParameters?.targetTableName === proof.target &&
+      Math.abs(Date.parse(event.eventTime) - created) <= 5000,
+  );
+  assert.equal(matches.length, 1, 'Reanuda cuando esté disponible el evento exacto en CloudTrail.');
+  await rememberAcceptance(table, matches[0].requestID, matches[0].eventID);
+}
 async function cleanup() {
   const target = await tableOrNull(proof.target);
   if (target && target.TableStatus !== 'DELETING') {
@@ -202,13 +256,15 @@ async function run() {
   await poll('backup', validateBackup, 20);
   let target = await tableOrNull(proof.target);
   if (!target && !proof.deleteIssuedAt && !proof.verifiedAt) {
-    await client.send(
+    const result = await client.send(
       new sdk.RestoreTableFromBackupCommand({
         BackupArn: proof.backupArn,
         TargetTableName: proof.target,
         BillingModeOverride: 'PAY_PER_REQUEST',
       }),
     );
+    if (result.TableDescription?.TableId)
+      await rememberAcceptance(result.TableDescription, result.$metadata.requestId);
   }
   if (!proof.verifiedAt) {
     await poll(
@@ -216,6 +272,8 @@ async function run() {
       async () => {
         target = await tableOrNull(proof.target);
         if (!target || target.TableStatus !== 'ACTIVE') return false;
+        if (!proof.restoreAcceptance && !target.RestoreSummary?.SourceBackupArn)
+          await recoverAcceptance(target);
         validateRestoredTarget(target, proof, source, arnPrefix);
         return true;
       },

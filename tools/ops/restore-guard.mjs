@@ -9,5 +9,13 @@ export function validateRestoredTarget(table, proof, source, arnPrefix) {
   assert.ok(table.TableId);
   assert.notEqual(table.TableId, source.TableId);
   if (proof.targetId) assert.equal(table.TableId, proof.targetId);
-  assert.equal(table.RestoreSummary?.SourceBackupArn, proof.backupArn);
+  const summaryArn = table.RestoreSummary?.SourceBackupArn;
+  if (summaryArn) assert.equal(summaryArn, proof.backupArn);
+  else {
+    const accepted = proof.restoreAcceptance;
+    assert.ok(accepted?.requestId, 'Falta la aceptación de RestoreTableFromBackup.');
+    assert.equal(accepted.sourceBackupArn, proof.backupArn);
+    assert.equal(accepted.tableId, table.TableId);
+    assert.equal(accepted.tableArn, table.TableArn);
+  }
 }

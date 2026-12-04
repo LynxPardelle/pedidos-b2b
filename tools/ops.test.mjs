@@ -18,6 +18,24 @@ test('limpieza de ensayo exige tabla restaurada de este backup, ID, región y cu
     RestoreSummary: { SourceBackupArn: proof.backupArn },
   };
   validateRestoredTarget(ours, proof, source, prefix);
+  const accepted = {
+    ...proof,
+    restoreAcceptance: {
+      requestId: 'request',
+      tableId: ours.TableId,
+      tableArn: ours.TableArn,
+      sourceBackupArn: proof.backupArn,
+    },
+  };
+  validateRestoredTarget({ ...ours, RestoreSummary: undefined }, accepted, source, prefix);
+  assert.throws(() =>
+    validateRestoredTarget(
+      { ...ours, TableId: 'replacement', RestoreSummary: undefined },
+      accepted,
+      source,
+      prefix,
+    ),
+  );
   for (const other of [
     source,
     { ...ours, TableId: 'recreated' },
