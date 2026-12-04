@@ -58,6 +58,21 @@ Resources:
                 Effect: Allow
                 Action: cloudformation:CreateChangeSet
                 Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+              - Sid: PreserveExistingLaneTagsForChangeSet
+                Effect: Allow
+                Action: cloudformation:TagResource
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-${Stage}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-web-${Stage}/*
+                Condition:
+                  StringEquals:
+                    cloudformation:CreateAction: [CreateChangeSet, ExecuteChangeSet]
+                    aws:ResourceTag/Product: SurtiRonda
+                    aws:ResourceTag/Stage: !Ref Stage
+                    aws:RequestTag/Product: SurtiRonda
+                    aws:RequestTag/Stage: !Ref Stage
+                  ForAllValues:StringEquals:
+                    aws:TagKeys: [Product, Stage]
               - Sid: ChangesOnThisLane
                 Effect: Allow
                 Action: [cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet]

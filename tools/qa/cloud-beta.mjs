@@ -180,7 +180,7 @@ try {
   // Report only our phase and standardized error codes.
   receipt.result = 'failed';
   receipt.failedPhase = phase;
-  receipt.error = /^FIXTURE_[a-zA-Z0-9_]+$/.test(error?.message) ? error.message : error?.name || 'Error';
+  receipt.error = /^(FIXTURE|QA_LOGIN)_[a-zA-Z0-9_]+$/.test(error?.message) ? error.message : error?.name || 'Error';
   console.error('%s: %s (%s)', stage, phase, receipt.error);
   process.exitCode = 1;
 } finally {
