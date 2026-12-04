@@ -22,15 +22,15 @@ El producto atiende la compra repetida entre un distribuidor y compradores de cu
 | Tarea | Entregable | Estado |
 | --- | --- | --- |
 | TASK-001 · Base | Dominio puro, health, SAM, tres ambientes y promoción con PR y checks | Completada el 19 de noviembre |
-| TASK-002 · Identidad | Cognito JWT, cliente PKCE y membresía activa del sujeto. Denegar token ausente, cuenta ajena y acceso cruzado. Health público | Implementada y probada localmente. Verificar el emisor real en TASK-008 |
+| TASK-002 · Identidad | Cognito JWT, cliente PKCE y membresía activa del sujeto. Denegar token ausente, cuenta ajena y acceso cruzado. Health público | Implementada y probada localmente. JWT y revocación verificados en AWS en development y testing |
 | TASK-003 · Catálogo por cuenta | Tabla propia, SKU disponible, precio de servidor, moneda y versión. Un cambio de versión exige reconfirmar | Implementada y probada con datos sintéticos |
-| TASK-004 · Pedidos | Transacción condicional de pedido e idempotencia. Aislar clave por organización, cuenta y comprador. Misma clave con contenido distinto devuelve 409 | Implementada. Prueba de 20 confirmaciones sobre DynamoDB Local completada. Repetir en AWS en TASK-008 |
+| TASK-004 · Pedidos | Transacción condicional de pedido e idempotencia. Aislar clave por organización, cuenta y comprador. Misma clave con contenido distinto devuelve 409 | Implementada. Prueba de 20 confirmaciones sobre DynamoDB Local completada. Confirmado también contra las tablas administradas de development y testing |
 | TASK-005 · Angular | Catálogo, borrador, confirmación, reintento, histórico, recompra y seguimiento con SignalStore | Implementada. Recorrido en Chromium con dos sesiones sintéticas |
-| TASK-006 · Surtido y piloto | Vendedor registra aceptación, cancelación y entregas parciales o completas. Una actualización atrasada o excesiva se rechaza | Surtido implementado y probado localmente. **Pendiente el piloto en development y testing** |
-| TASK-007 · Entrada web en la nube | Build Angular SSR, Lambda ARM64, OAC, CloudFront, DNS por ambiente y certificado ACM. La web y la API comparten origen | Plantilla, bundle y callback validados localmente. Activación en AWS pendiente |
-| TASK-008 · Aceptación en la nube | Aprovisionar bajo autorización, ejecutar el recorrido con Cognito, medir concurrencia y probar restauración | Pendiente. Habilita el cierre de TASK-006 y TASK-007 |
+| TASK-006 · Surtido y piloto | Vendedor registra aceptación, cancelación y entregas parciales o completas. Una actualización atrasada o excesiva se rechaza | Piloto técnico completado en development y testing, con comprador, vendedor y comprador de otra organización |
+| TASK-007 · Entrada web en la nube | Build Angular SSR, Lambda ARM64, OAC, CloudFront, DNS por ambiente y certificado ACM. La web y la API comparten origen | HTTPS, SSR, API y callback verificados en development y testing. Comprobar el host de producción en la publicación |
+| TASK-008 · Aceptación en la nube | Aprovisionar bajo autorización, ejecutar el recorrido con Cognito, medir concurrencia y probar restauración | Piloto y restauración verificados en los dos ambientes inferiores. La aceptación de producción se registra con la entrega de la beta |
 
-## Siguiente ejecución
+## Secuencia de entrega y operación
 
 1. Preparar roles OIDC de los ambientes, región, zona y certificado. Revisar las dos plantillas y los cambios de recursos. Mantener el despliegue AWS desactivado durante la preparación.
 2. En development, comprobar HTTPS del host, HTML SSR inicial y config de cliente, acceso sin token, revocación y denegación entre organizaciones. Repetir las veinte confirmaciones concurrentes y dos escrituras de surtido contra DynamoDB administrado. Conservar evidencia de una sola orden y una sola actualización aceptada.

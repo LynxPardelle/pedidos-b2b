@@ -4,6 +4,8 @@
 
 En development se probó el origen público detrás de CloudFront con tres sesiones reales de Cognito y datos inventados. La prueba completó compra, reenvío tras respuesta perdida, recompra con precio nuevo e histórico intacto, surtido parcial y completo, separación entre organizaciones y revocación de membresía con un token aún vigente. Veinte confirmaciones concurrentes devolvieron el mismo pedido. Dos cambios de surtido que presentaron la misma versión produjeron una aceptación. Las identidades y catálogos del ensayo se limpiaron al finalizar.
 
+Testing repitió el mismo recorrido en su dominio con otras tres identidades; ninguna cuenta de desarrollo intervino. Se restauró un respaldo de pedidos en cada ambiente a una tabla temporal y se verificó el pedido junto con su registro de reintento por SHA-256. La huella del par fue `ac177b2bc3278138ee0b2eaba53f6f593704dc308b77880935deb0248185920b` en development y `949a31fbad65c9e7731f635901158dacfae2dd021414dd5f0e6afa1a39085f0b` en testing. Se comprobó la eliminación de ambos destinos temporales. Los backups de prueba se conservaron. Los recibos operativos con identificadores físicos se mantienen fuera del repositorio público.
+
 ## Implementación local del 3 de diciembre de 2026
 
 - Build Angular de producción con bundle de navegador y servidor. El smoke invoca el handler empaquetado para portada, ruta profunda, assets y configuración. El HTML de callback omite los parámetros de OAuth.
