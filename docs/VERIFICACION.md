@@ -1,4 +1,14 @@
-# Verificación de la base
+# Verificación de SurtiRonda
+
+## Implementación local del 3 de diciembre de 2026
+
+- Build Angular de producción con bundle de navegador y servidor. El smoke invoca el handler empaquetado para portada, ruta profunda, assets y configuración. El HTML de callback omite los parámetros de OAuth.
+- Chromium con OAuth sintético y los handlers de negocio verifica comprador y vendedor, respuesta perdida, recompra con precio actualizado e histórico intacto y avance parcial y total del surtido.
+- DynamoDB Local en memoria con tablas desechables: 20 confirmaciones paralelas devolvieron un único pedido y quedó un registro de idempotencia. Dos escrituras de surtido sobre la misma versión produjeron una sola aceptación.
+- Piloto de cuatro tablas locales con semilla ficticia: se comprobó el precio de catálogo, la denegación entre organizaciones y el control de rol y versión. Las plantillas de backend y web se validaron con cfn-lint 1.60.1.
+- La aceptación en la nube incluye iniciar sesión en Cognito por el subdominio, invocar las funciones con sus roles reales y comprobar concurrencia y restauración en el ambiente. Véanse el [plan](../plan/architecture-foundation-1.md) y el [piloto](PILOTO.md).
+
+## Evidencia histórica de la base anterior
 
 Fecha: 2026-11-19.
 

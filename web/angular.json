@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "pedidos-b2b": {
+    "surtironda": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -31,7 +31,13 @@
             ],
             "styles": [
               "src/styles.scss"
-            ]
+            ],
+            "server": "src/main.server.ts",
+            "outputMode": "server",
+            "ssr": {
+              "entry": "src/server.ts"
+            },
+            "outputPath": "dist/surtironda"
           },
           "configurations": {
             "production": {
@@ -77,13 +83,13 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "pedidos-b2b:build:production"
+              "buildTarget": "surtironda:build:production"
             },
             "development": {
-              "buildTarget": "pedidos-b2b:build:development"
+              "buildTarget": "surtironda:build:development"
             },
             "testing": {
-              "buildTarget": "pedidos-b2b:build:testing"
+              "buildTarget": "surtironda:build:testing"
             }
           },
           "defaultConfiguration": "development"

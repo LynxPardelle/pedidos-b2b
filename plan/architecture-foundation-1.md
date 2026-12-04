@@ -1,101 +1,42 @@
 ---
-goal: Preparar y completar el primer flujo de Pedidos B2B
-version: 1
+goal: Completar el primer flujo de pedidos recurrentes de SurtiRonda en AWS
+version: 2
 date_created: 2026-11-19
-last_updated: 2026-11-19
+last_updated: 2026-12-03
 owner: ZooBeriah Systems
 status: In progress
-tags: [architecture, angular, serverless, product]
 ---
 
-# Introduction
+# Plan de SurtiRonda
 
-![Status: In progress](https://img.shields.io/badge/status-In%20progress-yellow)
+El producto atiende la compra repetida entre un distribuidor y compradores de cuentas empresariales. La topología objetivo es CloudFront → Lambda SSR de Angular para HTML y assets, y CloudFront → API Gateway HTTP API → Lambdas de identidad, catálogo, pedidos y surtido para negocio. El mapa de recursos y responsabilidades está en la [arquitectura](../docs/architecture/ARCHITECTURE.md).
 
-Recibir pedidos recurrentes de compradores empresariales con precios autorizados por cuenta, importes exactos y seguimiento de surtido. Este plan diferencia la preparación técnica del flujo comercial pendiente.
+| Ambiente | Rama | Host previsto | Stacks SAM |
+| --- | --- | --- | --- |
+| Development | development | surtironda-dev.lynxpardelle.com | surtironda-development y surtironda-web-development |
+| Testing | testing | surtironda-testing.lynxpardelle.com | surtironda-testing y surtironda-web-testing |
+| Production | main | surtironda.lynxpardelle.com | surtironda-production y surtironda-web-production |
 
-## 1. Requirements & Constraints
+## Tareas y aceptación
 
-- **REQ-001**: Angular standalone con NgRx SignalStore por flujo.
-- **REQ-002**: Backend por dominio en Lambda Node.js 24 y AWS SAM.
-- **REQ-003**: Ambientes independientes development, testing y production; ramas development, testing y main.
-- **SEC-001**: Validar JWT y resolver membresía antes de exponer una ruta de negocio.
-- **SEC-002**: Nunca aceptar del navegador la organización, comprador, precio o permiso como prueba de autoridad.
-- **CON-001**: Sólo `GET /api/health` queda expuesto en esta base.
-- **CON-002**: No copiar código, contenido ni datos del proyecto TiendaDigital; datos sintéticos en pruebas.
-- **PAT-001**: Escritor condicional, versiones esperadas e idempotencia transaccional; mínimo costo en reposo.
-- **PAT-002**: Los servicios poseen su almacenamiento. SQS/Step Functions sólo se añaden por un proceso concreto.
+| Tarea | Entregable | Estado |
+| --- | --- | --- |
+| TASK-001 · Base | Dominio puro, health, SAM, tres ambientes y promoción con PR y checks | Completada el 19 de noviembre |
+| TASK-002 · Identidad | Cognito JWT, cliente PKCE y membresía activa del sujeto. Denegar token ausente, cuenta ajena y acceso cruzado. Health público | Implementada y probada localmente. Verificar el emisor real en TASK-008 |
+| TASK-003 · Catálogo por cuenta | Tabla propia, SKU disponible, precio de servidor, moneda y versión. Un cambio de versión exige reconfirmar | Implementada y probada con datos sintéticos |
+| TASK-004 · Pedidos | Transacción condicional de pedido e idempotencia. Aislar clave por organización, cuenta y comprador. Misma clave con contenido distinto devuelve 409 | Implementada. Prueba de 20 confirmaciones sobre DynamoDB Local completada. Repetir en AWS en TASK-008 |
+| TASK-005 · Angular | Catálogo, borrador, confirmación, reintento, histórico, recompra y seguimiento con SignalStore | Implementada. Recorrido en Chromium con dos sesiones sintéticas |
+| TASK-006 · Surtido y piloto | Vendedor registra aceptación, cancelación y entregas parciales o completas. Una actualización atrasada o excesiva se rechaza | Surtido implementado y probado localmente. **Pendiente el piloto en development y testing** |
+| TASK-007 · Entrada web en la nube | Build Angular SSR, Lambda ARM64, OAC, CloudFront, DNS por ambiente y certificado ACM. La web y la API comparten origen | Plantilla, bundle y callback validados localmente. Activación en AWS pendiente |
+| TASK-008 · Aceptación en la nube | Aprovisionar bajo autorización, ejecutar el recorrido con Cognito, medir concurrencia y probar restauración | Pendiente. Habilita el cierre de TASK-006 y TASK-007 |
 
-## 2. Implementation Steps
+## Siguiente ejecución
 
-### Implementation Phase 1
+1. Preparar roles OIDC de los ambientes, región, zona y certificado. Revisar las dos plantillas y los cambios de recursos. Mantener el despliegue AWS desactivado durante la preparación.
+2. En development, comprobar HTTPS del host, HTML SSR inicial y config de cliente, acceso sin token, revocación y denegación entre organizaciones. Repetir las veinte confirmaciones concurrentes y dos escrituras de surtido contra DynamoDB administrado. Conservar evidencia de una sola orden y una sola actualización aceptada.
+3. Promover por PR de development a testing y ejecutar el mismo recorrido con usuarios sintéticos independientes. Restaurar un respaldo en una tabla separada y comprobar el pedido histórico. Revisar costos, alertas y política de retención.
+4. Tras validar el piloto, promover por PR de testing a main con los checks de procedencia y CI. Medir tiempo de captura, errores evitados y repetición antes de incorporar clientes reales.
 
-- GOAL-001: Dejar arquitectura, infraestructura base y reglas puras comprobadas.
+Los dominios tienen almacenamiento propio. La autoridad se deriva de Cognito y de la membresía activa. La UI sólo propone SKU y cantidades y comunica su versión del catálogo. El backend conserva pedidos históricos en unidades monetarias enteras. Notificaciones, SQS, DLQ o una orquestación con Step Functions requieren un consumidor o proceso concreto.
 
-| Task | Description | Completed | Date |
-|---|---|---|---|
-| TASK-001 | Crear documentos, `infra/template.yaml`, configuración de tres ambientes y `services/domain/order.mjs` con seis pruebas de reglas. El frontend/health y controles compartidos se verifican en la preparación integral. | ✅ | 2026-11-19 |
-
-### Implementation Phase 2
-
-- GOAL-002: Completar identidad y el primer comando persistente. Depende de TASK-001.
-
-| Task | Description | Completed | Date |
-|---|---|---|---|
-| TASK-002 | Crear `services/shared/identity.mjs` y autorizador JWT de API Gateway/Cognito. Resolver organización, comprador y cuenta comercial desde membresías activas del `sub`. Roles iniciales `seller` y `buyer`. Aceptación: Token ausente, comprador de otra cuenta y cruce entre organizaciones reciben denegación; health continúa público. | | |
-| TASK-003 | Crear `services/catalog/` con su tabla propia. Resolver del lado servidor SKU, disponibilidad comercial, lista de precios de la cuenta, moneda y versión del catálogo. El cliente sólo envía SKU y cantidad; el servidor fija el precio. Aceptación: Modificar un precio en la petición no modifica el total; un comprador no ve un catálogo ajeno; una versión desactualizada exige confirmar el precio nuevo. | | |
-| TASK-004 | Crear `services/orders/repository.mjs` y `services/orders/handler.mjs`. Persistir pedido y registro de idempotencia en la misma transacción condicional. La clave se acota a organización y comprador; guardar el hash del pedido autorizado y devolver 409 al reutilizarla con otro contenido. Aceptación: Veinte solicitudes concurrentes con la misma clave producen un pedido y una respuesta repetible; claves de distintos compradores no colisionan; ningún total usa flotantes. | | |
-
-### Implementation Phase 3
-
-- GOAL-003: Completar el flujo y comprobarlo en ambientes inferiores. Depende de los tres trabajos anteriores.
-
-| Task | Description | Completed | Date |
-|---|---|---|---|
-| TASK-005 | Crear `web/src/app/features/orders/` con SignalStore por ruta: catálogo, preparación, confirmación y estado. Repetir pedido debe crear un borrador nuevo y resolver precios actuales; conservar el pedido histórico sin editarlo. Aceptación: Un comprador confirma un pedido sintético, reintenta sin duplicarlo y repite la compra después de cambiar el precio; el histórico conserva su importe. | | |
-| TASK-006 | Agregar en `services/fulfillment/` estados `submitted`, `accepted`, `partially_fulfilled`, `fulfilled` y `cancelled`, con versión esperada y cantidades surtidas que nunca excedan las pedidas. Ejecutar piloto development → testing. Aceptación: Un vendedor registra surtidos parciales, el comprador consulta el avance y las pruebas rechazan sobre-surtido, cruce de cuenta y doble aplicación de la misma operación. | | |
-
-## 3. Alternatives
-
-- **ALT-001**: Servidores siempre activos no se eligen para esta primera versión por su costo en reposo.
-- **ALT-002**: Step Functions no agrega valor al CRUD de la base; reconsiderar para procesos con etapas recuperables.
-- **ALT-003**: Reutilizar el proyecto original se descarta en esta preparación; una implementación propia separa marca, datos y reglas de cliente.
-
-## 4. Dependencies
-
-- **DEP-001**: Node.js 24, Angular 22.3 y NgRx Signals 22.0.1.
-- **DEP-002**: AWS SAM CLI o cfn-lint para infraestructura.
-- **DEP-003**: Cuenta y roles OIDC por ambiente, aún sin provisionar por esta preparación.
-- **DEP-004**: Acordar retención y recuperación antes de incorporar datos de clientes.
-
-## 5. Files
-
-- **FILE-001**: `services/domain/order.mjs` y `order.test.mjs`.
-- **FILE-002**: `infra/template.yaml`, `infra/environments.json`, `infra/samconfig.toml`.
-- **FILE-003**: `web/src/app/features/` para el flujo Angular.
-- **FILE-004**: `services/shared/identity.mjs` y los adaptadores futuros descritos en cada tarea.
-- **FILE-005**: `docs/architecture/ARCHITECTURE.md`, `docs/PRODUCTO.md`, `docs/operacion.md`.
-
-## 6. Testing
-
-- **TEST-001**: Ejecutar `node --test services/domain/order.test.mjs`; seis casos de dominio deben pasar.
-- **TEST-002**: Probar token ausente, membresía retirada y acceso cruzado por organización antes de exponer negocio.
-- **TEST-003**: Ejecutar dos comandos concurrentes contra DynamoDB real de development y demostrar una sola aceptación cuando compiten por el mismo recurso.
-- **TEST-004**: Completar el flujo sintético en Angular y repetirlo en testing con un usuario independiente.
-- **TEST-005**: Compilar `web/`, validar SAM, revisar el artefacto y probar restauración hacia recursos separados.
-
-## 7. Risks & Assumptions
-
-- **RISK-001**: Una prueba pura no demuestra atomicidad de DynamoDB. Las tareas de persistencia bloquean la operación comercial.
-- **RISK-002**: Datos retenidos, logs, backups pueden generar costo sin solicitudes.
-- **RISK-003**: Se debe validar la utilidad y precio del producto con compradores; no hay demanda confirmada.
-- **ASSUMPTION-001**: El primer piloto usa una organización y datos sintéticos; el aislamiento entre dos organizaciones se prueba antes de datos reales.
-
-## 8. Related Specifications / Further Reading
-
-- [Producto](../docs/PRODUCTO.md)
-- [Arquitectura](../docs/architecture/ARCHITECTURE.md)
-- [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/what-is-sam.html)
-- [DynamoDB bajo demanda](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/on-demand-capacity-mode.html)
-- [NgRx SignalStore](https://ngrx.io/guide/signals/signal-store)
-
+[Operación](../docs/operacion.md) · [Piloto](../docs/PILOTO.md) · [Evidencia](../docs/VERIFICACION.md).

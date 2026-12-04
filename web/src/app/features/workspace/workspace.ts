@@ -1,4 +1,27 @@
-import {Component,inject} from '@angular/core';
-import {HealthStore} from './health.store';
-@Component({selector:'app-workspace',template:`<main><p class="brand">ZooBeriah Systems</p><h1>Pedidos B2B</h1><p class="lead">Facilita los pedidos recurrentes entre tu distribuidora y sus clientes.</p><section aria-labelledby="connection"><h2 id="connection">Conexión al servicio</h2><div aria-live="polite" aria-atomic="true">@if(store.loading()){<p>Comprobando conexión…</p>}@else if(store.error()){<p role="alert">{{store.error()}}</p>}@else if(store.health()){<p>Servicio disponible · {{store.health()?.stage}}</p>}</div><button type="button" (click)="store.refresh()" [disabled]="store.loading()">Comprobar conexión</button></section><p>Esta versión contiene la base inicial. Los flujos de trabajo se incorporarán por etapas.</p></main>`})
-export class Workspace{readonly store=inject(HealthStore);constructor(){void this.store.refresh();}}
+import { afterNextRender, Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { HealthStore } from './health.store';
+
+@Component({
+  selector: 'app-workspace',
+  imports: [RouterLink],
+  template: `
+    <main>
+      <header class="masthead">SurtiRonda <span>Pedidos mayoristas</span></header>
+      <div class="intro">
+        <h1>Pedidos a tu distribuidora</h1>
+        <p class="lead">Consulta los precios de tu cuenta, confirma tus pedidos y sigue el surtido de cada entrega.</p>
+        <a class="action" routerLink="/pedidos">Entrar a mi cuenta</a>
+      </div>
+      <section aria-labelledby="connection">
+        <h2 id="connection">Conexión al servicio</h2>
+        <p aria-live="polite">{{ store.loading() ? 'Comprobando conexión…' :
+          store.error() ?? (store.health() ? 'Servicio disponible' : 'Pendiente de comprobar') }}</p>
+        <button class="secondary" (click)="store.refresh()" [disabled]="store.loading()">Comprobar conexión</button>
+      </section>
+    </main>`,
+})
+export class Workspace {
+  readonly store = inject(HealthStore);
+  constructor() { afterNextRender(() => void this.store.refresh()); }
+}
