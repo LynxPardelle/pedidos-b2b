@@ -10,6 +10,6 @@ La entrega consume los outputs `ApiDomain`, `CognitoDomain` y `CognitoClientId` 
 
 Ante un fallo, identificar cuál de los dos stacks cambió y qué revisión atiende cada origen. Revertir el código mediante un PR y promover por las mismas ramas. Las tablas retenidas y sus datos tienen un ciclo de vida independiente. Restaurar a una tabla separada y verificarla antes de plantear un cambio de tráfico. Validar la recuperación y activar alertas de costos, errores, latencia y throttling antes de un piloto con clientes.
 
-En CloudWatch cada ambiente cuenta con alarmas de errores de ejecución de Lambda, respuestas 5xx de API Gateway y errores del frontend SSR. Consultar los estados en CloudWatch y los eventos de los dos stacks ante un fallo. Las alarmas se muestran en la consola. La activación de notificaciones a personas requiere un destinatario confirmado. El presupuesto de la cuenta cubre también estos recursos; revisar el gasto antes de ampliar el cupo de la beta.
+Las plantillas de backend y web no crean alarmas. Después de cada despliegue comprobar la salud de la API y la respuesta SSR. Ante un fallo revisar las métricas nativas de Lambda, respuestas 5xx de API Gateway y los eventos de ambos stacks. El presupuesto de la cuenta cubre también estos recursos; revisar el gasto antes de ampliar el cupo de la beta.
 
 [Operación de las invitaciones](BETA.md) · [Ensayo de concurrencia y restauración](ENSAYO-NUBE.md).
