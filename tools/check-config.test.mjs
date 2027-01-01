@@ -19,3 +19,10 @@ test('a wrong lane or a shared stack is rejected',()=>{
  const wrong=structuredClone(baseline);wrong.production.branch='development';assert.throws(()=>validateEnvironments(wrong));
  const shared=structuredClone(baseline);shared.testing.stackName=shared.development.stackName;assert.throws(()=>validateEnvironments(shared));
 });
+
+test('SAM templates exclude optional paid monitoring and WAF resources', async () => {
+  for (const file of ['template.yaml', 'web.yaml', 'artifacts.yaml', 'delivery.yaml']) {
+    const source = await readFile(new URL('../infra/' + file, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /AWS::(?:CloudWatch::(?:Alarm|CompositeAlarm|Dashboard)|Logs::MetricFilter|WAFv2::WebACL)\b/, file);
+  }
+});

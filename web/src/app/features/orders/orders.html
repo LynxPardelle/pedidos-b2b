@@ -15,7 +15,7 @@
   @if (!store.signedIn()) {
     <section aria-labelledby="access">
       <h2 id="access">Acceso a tu cuenta</h2>
-      <p>Inicia sesión con la cuenta que te dio tu distribuidora.</p>
+      <p>Usa el correo al que tu distribuidora envió la invitación. La primera vez, ingresa la contraseña temporal del mensaje y elige una nueva.</p>
       <button (click)="store.signIn()" [disabled]="store.busy()">Iniciar sesión</button>
     </section>
   } @else {

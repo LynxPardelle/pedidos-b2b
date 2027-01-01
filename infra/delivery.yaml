@@ -1,0 +1,108 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SurtiRonda - rol OIDC para actualizar el codigo de un ambiente ya aprovisionado.
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [development, testing, production]
+  ArtifactBucket:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]'
+Resources:
+  DeliveryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:LynxPardelle/pedidos-b2b:environment:${Stage}
+      Policies:
+        - PolicyName: PackageAndUpdateExistingFunctions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ArtifactsForThisLane
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:AbortMultipartUpload]
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucket}/${Stage}/*
+              - Sid: ReadExactStacks
+                Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:GetTemplateSummary]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-${Stage}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-web-${Stage}/*
+              - Sid: PrepareOnExistingStacks
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-${Stage}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-web-${Stage}/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Product: SurtiRonda
+                    aws:ResourceTag/Stage: !Ref Stage
+                    aws:RequestTag/Product: SurtiRonda
+                    aws:RequestTag/Stage: !Ref Stage
+                  ForAllValues:StringEquals:
+                    aws:TagKeys: [Product, Stage]
+                  'Null':
+                    cloudformation:RoleArn: 'true'
+              - Sid: ResolveSamTransform
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+              - Sid: PreserveExistingLaneTagsForChangeSet
+                Effect: Allow
+                Action: cloudformation:TagResource
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-${Stage}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-web-${Stage}/*
+                Condition:
+                  StringEquals:
+                    cloudformation:CreateAction: [CreateChangeSet, ExecuteChangeSet]
+                    aws:ResourceTag/Product: SurtiRonda
+                    aws:ResourceTag/Stage: !Ref Stage
+                    aws:RequestTag/Product: SurtiRonda
+                    aws:RequestTag/Stage: !Ref Stage
+                  ForAllValues:StringEquals:
+                    aws:TagKeys: [Product, Stage]
+              - Sid: ChangesOnThisLane
+                Effect: Allow
+                Action: [cloudformation:DescribeChangeSet, cloudformation:ExecuteChangeSet, cloudformation:DeleteChangeSet]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-${Stage}/*
+                  - !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/surtironda-web-${Stage}/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/Product: SurtiRonda
+                    aws:ResourceTag/Stage: !Ref Stage
+              - Sid: LambdaCodeViaCloudFormation
+                Effect: Allow
+                Action:
+                  - lambda:UpdateFunctionCode
+                  - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:GetFunctionCodeSigningConfig
+                  - lambda:GetFunctionConcurrency
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:ListTags
+                Resource:
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:surtironda-${Stage}-HealthFunction-*
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:surtironda-${Stage}-SessionFunction-*
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:surtironda-${Stage}-CatalogFunction-*
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:surtironda-${Stage}-OrdersFunction-*
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:surtironda-${Stage}-FulfillmentFunction-*
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:surtironda-web-${Stage}-WebFunction-*
+                Condition:
+                  StringEquals:
+                    aws:CalledViaLast: cloudformation.amazonaws.com
+Outputs:
+  DeployRoleArn:
+    Value: !GetAtt DeliveryRole.Arn

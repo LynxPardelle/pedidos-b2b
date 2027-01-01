@@ -28,16 +28,45 @@ describe('Flujo de pedidos por cuenta', () => {
   });
   afterEach(() => http.verify());
 
-  async function open(role = 'buyer', orders: Order[] = []) {
+  async function open(role = 'buyer', orders: Order[] = [], available = original) {
     const operation = store.initialize();
     await Promise.resolve();
     http.expectOne('/api/session').flush({ ...member, role });
     await Promise.resolve();
     http.expectOne('/api/orders').flush({orders, nextCursor: null});
     await Promise.resolve();
-    if (role === 'buyer') http.expectOne('/api/catalog').flush(original);
+    if (role === 'buyer') http.expectOne('/api/catalog').flush(available);
     await operation;
   }
+
+  async function refreshWith(available: typeof original) {
+    const operation = store.refresh();
+    http.expectOne('/api/orders').flush({orders: [], nextCursor: null});
+    await Promise.resolve();
+    http.expectOne('/api/catalog').flush(available);
+    await operation;
+  }
+
+  it('al actualizar, retira los artículos que ya no están y permite confirmar el resto a precios vigentes', async () => {
+    await open('buyer', [], { ...original, items: [
+      ...original.items,
+      {sku: 'KIT', name: 'Kit', unitPriceMinor: 200},
+      {sku: 'BOLSA', name: 'Bolsa', unitPriceMinor: 100},
+    ] });
+    store.quantity('CAJA', '2');
+    store.quantity('KIT', '3');
+    store.quantity('BOLSA', '-1');
+    await refreshWith(changed);
+    expect(store.notice()).toContain('KIT');
+    expect(store.notice()).toContain('BOLSA');
+    expect(store.invalidSkus()).toEqual([]);
+    expect(store.total()).toBe(3780);
+    const confirmation = store.confirm();
+    const request = http.expectOne({method: 'POST', url: '/api/orders'});
+    expect(request.request.body).toEqual({catalogVersion: '2', lines: [{sku: 'CAJA', quantity: 2}]});
+    request.flush({order: historical});
+    await confirmation;
+  });
 
   it('conserva la clave y el comando después de perder la respuesta, y la recompra usa precios actuales', async () => {
     await open();
@@ -50,6 +79,8 @@ describe('Flujo de pedidos por cuenta', () => {
     initial.flush(null, {status: 503, statusText: 'Unavailable'});
     await first;
     expect(store.pending()?.key).toBe(key);
+    await refreshWith({ ...changed, items: [] });
+    expect(store.draft()).toEqual(initial.request.body.lines);
     store.quantity('CAJA', '9');
     const again = store.confirm();
     const retry = http.expectOne('/api/orders');

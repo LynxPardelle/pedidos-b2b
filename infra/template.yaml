@@ -35,6 +35,16 @@ Resources:
     Properties:
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Tu invitación a SurtiRonda
+          EmailMessage: !Sub
+            - |
+              <p>Tu distribuidora te ha invitado a SurtiRonda para gestionar sus pedidos.</p>
+              <p>Abre <a href="https://${Host}/pedidos">https://${Host}/pedidos</a> y selecciona Iniciar sesión.</p>
+              <p>Usa el correo que recibió esta invitación. La contraseña temporal es <strong>{####}</strong>.
+              Cognito te pedirá crear tu contraseña personal. Referencia de usuario: {username}.</p>
+              <p>Si la contraseña venció o no esperabas este mensaje, contacta a quien te invitó en tu distribuidora.</p>
+            - Host: !FindInMap [ProductDomains, !Ref Stage, Host]
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
       UsernameConfiguration:

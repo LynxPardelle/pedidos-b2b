@@ -2,7 +2,7 @@
 
 Portal de pedidos recurrentes para distribuidores y mayoristas. Cada comprador ve el catálogo de su cuenta, confirma un pedido con precios del servidor, consulta el surtido y puede repetirlo a precios vigentes.
 
-La dirección prevista de producción es **surtironda.lynxpardelle.com**. El identificador del repositorio GitHub sigue siendo `LynxPardelle/pedidos-b2b` para conservar el historial y los controles de promoción.
+El portal de la beta por invitación está en **[surtironda.lynxpardelle.com/pedidos](https://surtironda.lynxpardelle.com/pedidos)**. Consulta la [guía para entrar, invitar y usar las cuentas de demostración](docs/BETA.md). El identificador del repositorio GitHub sigue siendo `LynxPardelle/pedidos-b2b` para conservar el historial y los controles de promoción.
 
 ## Aplicación
 

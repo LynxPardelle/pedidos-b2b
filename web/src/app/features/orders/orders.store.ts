@@ -68,6 +68,23 @@ export const OrdersStore = signalStore(
       update({ fulfillment: result.fulfillment });
     };
 
+    function applyCatalog(current: Catalog) {
+      if (store.pending()) {
+        update({ catalog: current });
+        return;
+      }
+      const available = new Set(current.items.map(item => item.sku));
+      const draft = store.draft();
+      const invalid = store.invalidSkus();
+      const removed = [...new Set([...draft.map(line => line.sku), ...invalid])].filter(sku => !available.has(sku));
+      update({
+        catalog: current,
+        draft: draft.filter(line => available.has(line.sku)),
+        invalidSkus: invalid.filter(sku => available.has(sku)),
+        notice: removed.length ? 'Estos artículos dejaron de estar disponibles: ' + removed.join(', ') + '.' : '',
+      });
+    }
+
     async function run(task: () => Promise<void>, fallback: string) {
       if (store.busy()) return;
       update({ busy: true, error: '', notice: '' });
@@ -118,7 +135,7 @@ export const OrdersStore = signalStore(
         if (!store.membership()) { await loadWorkspace(); return; }
         const history = await page();
         update(history);
-        if (store.membership()?.role === 'buyer') update({ catalog: await catalog() });
+        if (store.membership()?.role === 'buyer') applyCatalog(await catalog());
         const selected = store.selected();
         if (selected) await tracking(selected.id);
       }, 'No pudimos actualizar los datos de tu cuenta.'),
@@ -183,9 +200,8 @@ export const OrdersStore = signalStore(
           if (err instanceof HttpErrorResponse && err.status === 409 && err.error?.error === 'CATALOG_CHANGED') {
             clearPending();
             update({ catalog: null });
-            const current = await catalog();
-            update({ catalog: current, draft: store.draft().filter(l => current.items.some(item => item.sku === l.sku)),
-              error: 'Cambió el catálogo. Revisa los artículos disponibles y sus precios antes de confirmar otra vez.' });
+            applyCatalog(await catalog());
+            update({ error: 'Cambió el catálogo. Revisa los artículos disponibles y sus precios antes de confirmar otra vez.' });
           } else if (err instanceof HttpErrorResponse && [400, 409, 422].includes(err.status)) {
             clearPending();
             update({ error: 'El servicio rechazó el pedido. Revisa las cantidades y el historial antes de volver a confirmar.' });
